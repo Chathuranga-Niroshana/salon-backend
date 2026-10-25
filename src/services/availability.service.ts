@@ -138,6 +138,7 @@ interface ResourceCandidate {
 }
 
 interface AvailabilityContext {
+  channel?: "online" | "staff";
   branchId: string;
   serviceId: string;
   date: string;
@@ -388,67 +389,69 @@ const evaluateCandidate = (
   const overall = { start, end };
   const required = phaseRanges(blocking);
 
-  if (!context.dateInWindow) {
-    return createUnavailableCheck(
-      context,
-      candidate,
-      start,
-      "DATE_OUTSIDE_BOOKING_WINDOW",
+  if (context.channel !== "staff") {
+    if (!context.dateInWindow) {
+      return createUnavailableCheck(
+        context,
+        candidate,
+        start,
+        "DATE_OUTSIDE_BOOKING_WINDOW",
+      );
+    }
+    if (start < context.minimumStart) {
+      return createUnavailableCheck(
+        context,
+        candidate,
+        start,
+        "MINIMUM_NOTICE_NOT_MET",
+      );
+    }
+    if (!isAlignedStart(start, context.dayStart, context.slotIntervalMs)) {
+      return createUnavailableCheck(
+        context,
+        candidate,
+        start,
+        "SLOT_NOT_ALIGNED",
+      );
+    }
+    if (
+      !context.branchRanges.some((branchRange) =>
+        branchRange.start <= start && end <= branchRange.end
+      )
+    ) {
+      return createUnavailableCheck(
+        context,
+        candidate,
+        start,
+        "BRANCH_CLOSED",
+      );
+    }
+    if (
+      context.branchUnavailableRanges.some((range) =>
+        rangesOverlap(range, overall),
+      )
+    ) {
+      return createUnavailableCheck(
+        context,
+        candidate,
+        start,
+        "BRANCH_BLOCKED",
+      );
+    }
+    const employeeIsPresentAtStart = candidate.workingRanges.some(
+      (range) => range.start <= start && start < range.end,
     );
-  }
-  if (start < context.minimumStart) {
-    return createUnavailableCheck(
-      context,
-      candidate,
-      start,
-      "MINIMUM_NOTICE_NOT_MET",
-    );
-  }
-  if (!isAlignedStart(start, context.dayStart, context.slotIntervalMs)) {
-    return createUnavailableCheck(
-      context,
-      candidate,
-      start,
-      "SLOT_NOT_ALIGNED",
-    );
-  }
-  if (
-    !context.branchRanges.some((branchRange) =>
-      branchRange.start <= start && end <= branchRange.end
-    )
-  ) {
-    return createUnavailableCheck(
-      context,
-      candidate,
-      start,
-      "BRANCH_CLOSED",
-    );
-  }
-  if (
-    context.branchUnavailableRanges.some((range) =>
-      rangesOverlap(range, overall),
-    )
-  ) {
-    return createUnavailableCheck(
-      context,
-      candidate,
-      start,
-      "BRANCH_BLOCKED",
-    );
-  }
-  const employeeIsPresentAtStart = candidate.workingRanges.some(
-    (range) => range.start <= start && start < range.end,
-  );
-  if (
-    !employeeIsPresentAtStart ||
-    !everyRangeIsCovered(required, candidate.workingRanges)
-  ) {
-    return createUnavailableCheck(
-      context,
-      candidate,
-      start,
-      "EMPLOYEE_NOT_SCHEDULED",
-    );
+    if (
+      !employeeIsPresentAtStart ||
+      !everyRangeIsCovered(required, candidate.workingRanges)
+    ) {
+      return createUnavailableCheck(
+        context,
+        candidate,
+        start,
+        "EMPLOYEE_NOT_SCHEDULED",
+      );
+    }
   }
   if (
     candidate.unavailableRanges.some((unavailable) =>
@@ -591,7 +594,7 @@ const loadAvailabilityContext = async (input: {
     compareLocalDates(input.date, latestDate) <= 0;
   const minimumStart =
     input.channel === "staff"
-      ? input.now.getTime()
+      ? 0
       : input.now.getTime() +
         settings.booking.minimumNoticeMinutes * MINUTE_MS;
   const reservationFilter = activeReservationFilter(
@@ -687,7 +690,11 @@ const loadAvailabilityContext = async (input: {
     ]);
 
   let assignments = initialAssignments;
-  if (assignments.length === 0) {
+  if (
+    assignments.length === 0 ||
+    (input.employeeId &&
+      !assignments.some((a) => a.employeeId.toString() === input.employeeId))
+  ) {
     const candidateEmployees = await Employee.find({
       status: "active",
       ...(input.employeeId ? { _id: objectId(input.employeeId) } : {}),
@@ -700,12 +707,14 @@ const loadAvailabilityContext = async (input: {
       .select("_id")
       .lean();
 
-    assignments = candidateEmployees.map((emp) => ({
+    const additionalAssignments = candidateEmployees.map((emp) => ({
       employeeId: emp._id,
       durationOverride: undefined,
       priceOverride: undefined,
       servesClientGenderOverride: undefined,
     } as any));
+
+    assignments = [...assignments, ...additionalAssignments];
   }
 
   const branchUnavailableRanges: MillisecondRange[] = [
@@ -844,13 +853,14 @@ const loadAvailabilityContext = async (input: {
     const servedGender =
       assignment.servesClientGenderOverride ?? employee.servesClientGender;
     if (
-      !genderIsAllowed(service.targetClientGender, input.customerGender) ||
-      !genderIsAllowed(servedGender, input.customerGender)
+      input.channel !== "staff" &&
+      (!genderIsAllowed(service.targetClientGender, input.customerGender) ||
+        !genderIsAllowed(servedGender, input.customerGender))
     ) {
       return [];
     }
 
-    if (requiredSkillIds.size > 0) {
+    if (input.channel !== "staff" && requiredSkillIds.size > 0) {
       const employeeSkillIds = new Set(
         skills
           .filter(
@@ -948,6 +958,7 @@ const loadAvailabilityContext = async (input: {
   }
 
   return {
+    channel: input.channel ?? "online",
     branchId: input.branchId,
     serviceId: input.serviceId,
     date: input.date,

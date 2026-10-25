@@ -242,7 +242,7 @@ const loadResolvedItemMetadata = async (
     Service.find({ _id: { $in: serviceIds }, isActive: true })
       .select("code name targetClientGender bookingMode advancePolicy")
       .lean(),
-    Employee.find({ _id: { $in: employeeIds }, status: "active" })
+    Employee.find({ _id: { $in: employeeIds }, status: { $in: ["active", "on_leave"] } })
       .select("name title")
       .lean(),
     BranchService.find({
@@ -298,8 +298,20 @@ const loadResolvedItemMetadata = async (
 const ensureSlotsAvailable = (
   slots: ServiceSlotCheck[],
   travelBlocks: readonly EmployeeTravelBlock[] = [],
+  staff = false,
 ): void => {
-  const unavailable = slots.find((slot) => !slot.available);
+  const unavailable = slots.find((slot) => {
+    if (!slot.available) {
+      if (staff) {
+        return (
+          slot.reason === "EMPLOYEE_UNAVAILABLE" ||
+          slot.reason === "EMPLOYEE_CAPACITY_REACHED"
+        );
+      }
+      return true;
+    }
+    return false;
+  });
   if (unavailable) {
     throw ApiError.conflict(
       "The selected appointment slot is no longer available",
@@ -479,7 +491,7 @@ const lockAndRecheckSlots = async (
       travelMinutesAfter: 0,
     },
   );
-  ensureSlotsAvailable(preflight, preflightTravelBlocks);
+  ensureSlotsAvailable(preflight, preflightTravelBlocks, options.staff);
   await assertEmployeeTravelAvailability({
     branchId: options.branchId,
     blocks: preflightTravelBlocks,
@@ -524,7 +536,7 @@ const lockAndRecheckSlots = async (
         travelMinutesAfter: 0,
       },
     );
-    ensureSlotsAvailable(checked, checkedTravelBlocks);
+    ensureSlotsAvailable(checked, checkedTravelBlocks, options.staff);
     const changedAssignment = [
       ...slotLockKeys(options.branchId, checked),
       ...travelBlockLockKeys(options.branchId, checkedTravelBlocks),
@@ -777,9 +789,24 @@ const createResolvedAggregate = async (
     0,
   ) + input.travelBlocks.length;
 
+  let sequentialReference: string | undefined;
+  try {
+    const totalCount = await Booking.countDocuments();
+    let seq = totalCount + 1;
+    let candidateRef = `BKG-${String(seq).padStart(5, "0")}`;
+    while (await Booking.exists({ reference: candidateRef })) {
+      seq += 1;
+      candidateRef = `BKG-${String(seq).padStart(5, "0")}`;
+    }
+    sequentialReference = candidateRef;
+  } catch {
+    sequentialReference = undefined;
+  }
+
   const [booking] = await Booking.create(
     [
       {
+        ...(sequentialReference ? { reference: sequentialReference } : {}),
         branchId: input.branchId,
         customerId: input.customer._id,
         employeeIds: [
@@ -1318,6 +1345,7 @@ const employeeWorkView = (
   startAt: booking.startAt,
   endAt: booking.endAt,
   customer: booking.customerSnapshot,
+  customerSnapshot: booking.customerSnapshot,
   event: booking.event,
   customerNote: booking.customerNote,
   cancellationReason: booking.cancellationReason,
@@ -1330,6 +1358,7 @@ const employeeWorkView = (
     sequence: item.sequence,
     serviceId: item.serviceId,
     service: item.serviceSnapshot,
+    serviceSnapshot: item.serviceSnapshot,
     startAt: item.startAt,
     endAt: item.endAt,
     phases: item.phases,

@@ -238,7 +238,7 @@ const BookingSchema = new Schema<IBooking>(
     reference: {
       type: String,
       required: true,
-      default: () => `BKG-${randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}`,
+      default: () => `BKG-${Math.floor(10000 + Math.random() * 90000)}`,
       immutable: true,
     },
     idempotencyKey: { type: String, trim: true, maxlength: 200, select: false },
