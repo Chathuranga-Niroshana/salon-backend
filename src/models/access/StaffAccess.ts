@@ -15,6 +15,12 @@ export const STAFF_PERMISSIONS = [
   "manage_notifications",
   "manage_integrations",
   "manage_settings",
+  "view_own_attendance",
+  "manage_attendance",
+  "approve_attendance",
+  "export_attendance",
+  "manage_attendance_settings",
+  "manage_attendance_devices",
 ] as const;
 
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];

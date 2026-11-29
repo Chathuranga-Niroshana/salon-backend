@@ -32,6 +32,9 @@ const authCookieOptions: CookieOptions = {
 const csrfCookieOptions: CookieOptions = {
   ...authCookieOptions,
   httpOnly: false,
+  // The browser app runs outside /api/v1/auth and must read this double-submit token
+  // when restoring a session in a new tab. The refresh cookie stays path-scoped.
+  path: "/",
 };
 
 const getSessionContext = (request: Request) => ({
@@ -54,6 +57,13 @@ const setSessionCookies = (
   refreshToken: string,
 ): string => {
   const csrfToken = makeCsrfToken(refreshToken);
+  // Remove the pre-migration path-scoped CSRF cookie before setting the readable one.
+  response.clearCookie(config.AUTH_CSRF_COOKIE_NAME, {
+    secure: authCookieOptions.secure,
+    sameSite: authCookieOptions.sameSite,
+    path: authCookieOptions.path,
+    httpOnly: false,
+  });
   response.cookie(
     config.AUTH_REFRESH_COOKIE_NAME,
     refreshToken,
@@ -72,6 +82,11 @@ const clearSessionCookies = (response: Response): void => {
   response.clearCookie(config.AUTH_REFRESH_COOKIE_NAME, {
     ...clearOptions,
     httpOnly: true,
+  });
+  response.clearCookie(config.AUTH_CSRF_COOKIE_NAME, {
+    ...clearOptions,
+    httpOnly: false,
+    path: csrfCookieOptions.path,
   });
   response.clearCookie(config.AUTH_CSRF_COOKIE_NAME, {
     ...clearOptions,

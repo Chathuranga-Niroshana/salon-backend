@@ -1,4 +1,5 @@
 import { z, type ZodType } from "zod";
+import * as attendance from "../validation/attendance.schemas.js";
 
 import {
   branchCreateSchema,
@@ -146,6 +147,17 @@ const convertZodSchema = (schema: ZodType): OpenApiSchema => {
  * This keeps Swagger/Postman field constraints in lockstep with Express.
  */
 const zodInputSchemas = {
+  AttendanceActionInput: attendance.attendanceActionSchema,
+  AttendanceDeviceRegisterInput: attendance.deviceRegisterSchema,
+  AttendanceDeviceUpdateInput: attendance.deviceUpdateSchema,
+  AttendanceSettingsInput: attendance.branchAttendanceSettingsSchema,
+  AttendanceListQuery: attendance.attendanceListSchema,
+  AttendanceDeviceListQuery: attendance.attendanceDeviceListSchema,
+  AttendanceExportQuery: attendance.attendanceExportSchema,
+  AttendanceManualInput: attendance.attendanceManualSchema,
+  AttendanceCorrectionInput: attendance.attendanceCorrectionSchema,
+  AttendanceDecisionInput: attendance.attendanceDecisionSchema,
+  AttendanceBulkDecisionInput: attendance.attendanceBulkDecisionSchema,
   CustomerRegistrationInput: customerRegistrationSchema,
   LoginInput: loginSchema,
   GoogleLoginInput: googleLoginSchema,
@@ -403,9 +415,35 @@ const staffPermissions = [
   "view_booking_payments",
   "manage_notifications",
   "manage_integrations",
+  "view_own_attendance", "manage_attendance", "approve_attendance", "export_attendance",
+  "manage_attendance_settings", "manage_attendance_devices",
 ] as const;
 
 export const responseSchemas: Record<string, OpenApiSchema> = {
+  AttendanceRecord: { type: "object", properties: {
+    _id: objectId, employeeId: objectId, branchId: objectId, attendanceDate: localDate,
+    checkInAt: dateTime, checkOutAt: dateTime, checkInLocation: { type: "object", properties: {
+      latitude: { type: "number" }, longitude: { type: "number" }, accuracyMeters: { type: "number" },
+      capturedAt: dateTime, distanceMeters: { type: "number" }, insideGeofence: { type: "boolean" }, verified: { type: "boolean" },
+    } }, checkOutLocation: { type: "object" }, source: { type: "string" }, status: { type: "string" },
+    approvalStatus: { type: "string" }, lateMinutes: { type: "number" }, earlyDepartureMinutes: { type: "number" },
+    overtimeMinutes: { type: "number" }, workedMinutes: { type: "number" }, riskFlags: { type: "array", items: { type: "string" } },
+    adminNote: { type: "string" }, shift: { type: "object" }, createdAt: dateTime, updatedAt: dateTime,
+    branchAttendance: { $ref: "#/components/schemas/AttendanceSettings" },
+  }, required: ["_id", "employeeId", "branchId", "attendanceDate", "source", "status", "approvalStatus"], additionalProperties: true },
+  AttendanceDevice: { type: "object", properties: { _id: objectId, employeeId: objectId, deviceId: { type: "string" }, label: { type: "string" },
+    status: { type: "string" }, firstSeenAt: dateTime, lastSeenAt: dateTime }, additionalProperties: true },
+  AttendanceSettings: { type: "object", properties: { branchId: objectId, latitude: { type: "number" }, longitude: { type: "number" },
+    radiusMeters: { type: "number" }, maximumAccuracyMeters: { type: "number" }, enabled: { type: "boolean" }, requireLocation: { type: "boolean" },
+    requireApprovedDevice: { type: "boolean" }, requireAdminApproval: { type: "boolean" }, holidayDates: { type: "array", items: localDate } }, additionalProperties: true },
+  AttendanceState: { type: "object", properties: { state: { type: "string", enum: ["NOT_CHECKED_IN", "CHECKED_IN", "CHECKED_OUT", "MISSED", "ON_LEAVE"] },
+    record: { $ref: "#/components/schemas/AttendanceRecord" }, currentWorkedMinutes: { type: "number" },
+    branches: { type: "array", items: { type: "object" } }, timeZone: { type: "string" }, serverNow: dateTime }, additionalProperties: true },
+  AttendanceStatistics: { type: "object", properties: { scheduledToday: { type: "number" }, presentNow: { type: "number" }, present: { type: "number" }, checkedOut: { type: "number" },
+    absent: { type: "number" }, late: { type: "number" }, pendingApprovals: { type: "number" }, suspicious: { type: "number" },
+    totalWorkedHours: { type: "number" }, overtimeHours: { type: "number" }, dailyTrend: { type: "array", items: { type: "object" } } }, additionalProperties: true },
+  AttendanceDeviceEnrollment: { type: "object", properties: { device: { $ref: "#/components/schemas/AttendanceDevice" }, deviceSecret: { type: "string", description: "One-time browser credential; never returned by device-list endpoints" } }, required: ["device", "deviceSecret"] },
+  AttendanceBulkResults: { type: "array", items: { type: "object", properties: { id: objectId, success: { type: "boolean" }, code: { type: "string" } } } },
   Address: {
     type: "object",
     properties: {

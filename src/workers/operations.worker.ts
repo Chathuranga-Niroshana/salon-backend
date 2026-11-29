@@ -19,6 +19,7 @@ import {
 import {
   processBookingLifecycleExpirations,
 } from "../services/booking-lifecycle.service.js";
+import { materializeMissedAttendance } from "../services/attendance-lifecycle.service.js";
 import { redisService } from "../services/redis.service.js";
 import { logger } from "../utils/logger.js";
 
@@ -28,7 +29,8 @@ type WorkerKind =
   | "notifications"
   | "integrations"
   | "payment-webhooks"
-  | "booking-lifecycle";
+  | "booking-lifecycle"
+  | "attendance";
 
 const supportedKinds = new Set<WorkerKind>([
   "all",
@@ -37,6 +39,7 @@ const supportedKinds = new Set<WorkerKind>([
   "integrations",
   "payment-webhooks",
   "booking-lifecycle",
+  "attendance",
 ]);
 const requestedKind = (process.argv[2] ?? "all") as WorkerKind;
 if (!supportedKinds.has(requestedKind)) {
@@ -52,6 +55,13 @@ let shutdownDeadline: NodeJS.Timeout | undefined;
 
 const includes = (kind: Exclude<WorkerKind, "all">): boolean =>
   requestedKind === "all" || requestedKind === kind;
+let nextAttendanceCycleAt = 0;
+let attendanceBackfilled = false;
+const runAttendanceCycle = async () => {
+  const outcome = await materializeMissedAttendance(attendanceBackfilled ? 2 : 31);
+  if (outcome !== "busy") attendanceBackfilled = true;
+  return outcome;
+};
 
 const runOneCycle = async (): Promise<boolean> => {
   const outcomes = await Promise.all([
@@ -69,6 +79,9 @@ const runOneCycle = async (): Promise<boolean> => {
       : Promise.resolve("idle" as const),
     includes("booking-lifecycle")
       ? processBookingLifecycleExpirations(workerId)
+      : Promise.resolve("idle" as const),
+    includes("attendance") && Date.now() >= nextAttendanceCycleAt
+      ? (nextAttendanceCycleAt = Date.now() + 60_000, runAttendanceCycle())
       : Promise.resolve("idle" as const),
   ]);
   return outcomes.some((outcome) => outcome !== "idle" && outcome !== "busy");

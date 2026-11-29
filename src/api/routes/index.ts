@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import authRouter from "./auth.routes.js";
+import { employeeAttendanceRouter, adminAttendanceRouter } from "./attendance.routes.js";
 import {
   customerBookingRouter,
   employeeSelfBookingRouter,
@@ -39,6 +40,8 @@ import {
 const router = Router();
 
 router.use("/auth", authRouter);
+router.use("/employees/me/attendance", employeeAttendanceRouter);
+router.use("/admin/attendance", adminAttendanceRouter);
 router.use(
   "/webhooks/payments",
   paymentWebhookRateLimiter,

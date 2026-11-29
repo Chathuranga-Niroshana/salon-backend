@@ -77,6 +77,7 @@ Why this order:
 3. `npm run bootstrap:admin` creates the only unauthenticated initial admin and full `StaffAccess` record. It refuses to run when an admin already exists.
 4. `npm run dev` starts the HTTP API.
 5. `npm run worker:operations` processes outbox, notifications, integrations, payment webhooks, and booking lifecycle jobs.
+`npm run attendance:grant-admin` (or `npm run attendance:grant-admin:prod` after building)
 
 After `bootstrap:admin` succeeds, immediately remove `BOOTSTRAP_ADMIN_PASSWORD` from `.env`. Additional admins must be created through the protected admin API.
 
@@ -812,3 +813,5 @@ Run in this order:
 20. External connector tests are performed only when an adapter is configured.
 
 Swagger/OpenAPI is the exhaustive endpoint reference. This document is the execution order and operational explanation.
+
+`npm run attendance:grant-admin` (or `npm run attendance:grant-admin:prod` after building)
