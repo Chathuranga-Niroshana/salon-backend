@@ -14,7 +14,10 @@ export const getAuditContext = (
       ? res.locals.requestId
       : undefined,
   ipAddress: req.ip,
-  userAgent: req.get("user-agent"),
+  userAgent: [...(req.get("user-agent") ?? "")].map((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127 ? " " : character;
+  }).join("").trim().slice(0, 512),
 });
 
 export const getValidatedParam = (

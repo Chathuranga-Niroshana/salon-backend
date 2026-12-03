@@ -39,6 +39,8 @@ interface RefreshFamily {
   userId: string;
   tokenVersion: number;
   currentSessionId: string;
+  previousSessionId?: string;
+  rotatedAt?: number;
 }
 
 export interface SessionContext {
@@ -153,6 +155,7 @@ export class TokenService {
     context: SessionContext = {},
     familyId: string = randomUUID(),
   ): Promise<AuthTokens> {
+    const previousFamily = await redisService.get<RefreshFamily>(familyKey(familyId));
     const sessionId = randomUUID();
     const now = Date.now();
     const session: AuthSession = {
@@ -213,6 +216,9 @@ export class TokenService {
           userId: user.id,
           tokenVersion: user.tokenVersion,
           currentSessionId: sessionId,
+          ...(previousFamily?.userId === user.id
+            ? { previousSessionId: previousFamily.currentSessionId, rotatedAt: now }
+            : {}),
         },
         config.JWT_REFRESH_TTL_SECONDS,
       ),
@@ -252,6 +258,12 @@ export class TokenService {
       family.tokenVersion === claims.tokenVersion &&
       family.currentSessionId !== claims.jti
     ) {
+      // A second browser tab can submit the old cookie before receiving the first
+      // tab's rotated cookie. Do not treat this short race as a stolen token.
+      if (family.previousSessionId === claims.jti &&
+          family.rotatedAt && Date.now() - family.rotatedAt < 10_000) {
+        throw ApiError.conflict("Refresh was already rotated; retry with the newest cookie", "REFRESH_ALREADY_ROTATED");
+      }
       await this.revokeFamily(family, claims.familyId);
       throw new RefreshTokenReuseError(claims.sub);
     }

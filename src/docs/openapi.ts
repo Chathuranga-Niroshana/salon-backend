@@ -457,6 +457,29 @@ const integrationRoutes: ApiRoute[] = [
   { method: "post", path: "/api/v1/admin/outbox/{outboxEventId}/retry", tag: "Operations", summary: "Retry outbox event", security: "admin" },
 ];
 
+const attendanceRoutes: ApiRoute[] = [
+  { method: "get", path: "/api/v1/employees/me/attendance/state", tag: "Employee Attendance", summary: "Current attendance state, branch geofences and work duration", security: "employee" },
+  { method: "get", path: "/api/v1/employees/me/attendance/history", tag: "Employee Attendance", summary: "Own attendance history", security: "employee", query: ["from", "to", "status", "approvalStatus", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/attendance/history/{id}", tag: "Employee Attendance", summary: "Own attendance detail", security: "employee" },
+  { method: "post", path: "/api/v1/employees/me/attendance/check-in", tag: "Employee Attendance", summary: "Geofenced, device-backed check-in (Idempotency-Key required)", security: "employee", bodySchema: "AttendanceActionInput", statusCode: 201 },
+  { method: "post", path: "/api/v1/employees/me/attendance/check-out", tag: "Employee Attendance", summary: "Geofenced checkout (Idempotency-Key required)", security: "employee", bodySchema: "AttendanceActionInput" },
+  { method: "get", path: "/api/v1/employees/me/attendance/devices", tag: "Employee Attendance", summary: "List own enrolled devices", security: "employee" },
+  { method: "post", path: "/api/v1/employees/me/attendance/devices", tag: "Employee Attendance", summary: "Enroll a browser device; secret returned once", security: "employee", bodySchema: "AttendanceDeviceRegisterInput", statusCode: 201 },
+  { method: "patch", path: "/api/v1/employees/me/attendance/devices/{id}", tag: "Employee Attendance", summary: "Rename or revoke own device", security: "employee", bodySchema: "AttendanceDeviceUpdateInput" },
+  { method: "get", path: "/api/v1/admin/attendance", tag: "Attendance Admin", summary: "Branch-scoped attendance board", security: "staff", query: ["from", "to", "branchId", "employeeId", "status", "approvalStatus", "risk", "deviceId", "page", "limit"] },
+  { method: "get", path: "/api/v1/admin/attendance/statistics", tag: "Attendance Admin", summary: "Branch-scoped attendance statistics", security: "staff", query: ["from", "to", "branchId"] },
+  { method: "get", path: "/api/v1/admin/attendance/export", tag: "Attendance Admin", summary: "Stream detailed or monthly matrix attendance as CSV or XLSX", security: "staff", query: ["format", "layout", "from", "to", "branchId", "employeeId", "approvalStatus"] },
+  { method: "post", path: "/api/v1/admin/attendance/manual", tag: "Attendance Admin", summary: "Create audited manual attendance", security: "staff", bodySchema: "AttendanceManualInput", statusCode: 201 },
+  { method: "post", path: "/api/v1/admin/attendance/decisions/bulk", tag: "Attendance Admin", summary: "Approve or reject attendance in bulk", security: "staff", bodySchema: "AttendanceBulkDecisionInput" },
+  { method: "get", path: "/api/v1/admin/attendance/devices", tag: "Attendance Admin", summary: "List branch-scoped employee devices", security: "staff", query: ["branchId", "employeeId", "status", "page", "limit"] },
+  { method: "patch", path: "/api/v1/admin/attendance/devices/{id}", tag: "Attendance Admin", summary: "Approve, reject, revoke or rename an employee device", security: "staff", bodySchema: "AttendanceDeviceUpdateInput" },
+  { method: "get", path: "/api/v1/admin/attendance/branches/{branchId}/settings", tag: "Attendance Admin", summary: "Get branch geofence and attendance policy", security: "staff" },
+  { method: "put", path: "/api/v1/admin/attendance/branches/{branchId}/settings", tag: "Attendance Admin", summary: "Configure branch geofence and attendance policy", security: "staff", bodySchema: "AttendanceSettingsInput" },
+  { method: "get", path: "/api/v1/admin/attendance/{id}", tag: "Attendance Admin", summary: "Attendance detail and location evidence", security: "staff" },
+  { method: "patch", path: "/api/v1/admin/attendance/{id}", tag: "Attendance Admin", summary: "Audited attendance correction", security: "staff", bodySchema: "AttendanceCorrectionInput" },
+  { method: "post", path: "/api/v1/admin/attendance/{id}/decision", tag: "Attendance Admin", summary: "Approve, reject or request correction", security: "staff", bodySchema: "AttendanceDecisionInput" },
+];
+
 const routes = [
   ...authRoutes,
   ...publicRoutes,
@@ -469,6 +492,7 @@ const routes = [
   ...paymentRoutes,
   ...notificationRoutes,
   ...integrationRoutes,
+  ...attendanceRoutes,
 ];
 
 type OperationKey = `${HttpMethod} ${string}`;
@@ -564,6 +588,11 @@ const bodySchemaByOperation: Partial<Record<OperationKey, InputSchemaName>> = {
 };
 
 const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
+  "/api/v1/employees/me/attendance/history": "AttendanceListQuery",
+  "/api/v1/admin/attendance": "AttendanceListQuery",
+  "/api/v1/admin/attendance/statistics": "AttendanceListQuery",
+  "/api/v1/admin/attendance/export": "AttendanceExportQuery",
+  "/api/v1/admin/attendance/devices": "AttendanceDeviceListQuery",
   "/api/v1/public/branches": "BranchListQuery",
   "/api/v1/public/branches/{branchId}/hours": "CurrentBranchHoursQuery",
   "/api/v1/public/availability": "AvailabilityQuery",
@@ -611,6 +640,8 @@ const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
 };
 
 const paginatedQuerySchemas = new Set<InputSchemaName>([
+  "AttendanceListQuery",
+  "AttendanceDeviceListQuery",
   "BranchListQuery",
   "BranchHoursListQuery",
   "CategoryListQuery",
@@ -654,6 +685,8 @@ const noContentOperations = new Set<OperationKey>([
 ]);
 
 const idempotentOperations = new Set<OperationKey>([
+  "post /api/v1/employees/me/attendance/check-in",
+  "post /api/v1/employees/me/attendance/check-out",
   "post /api/v1/customer/bookings",
   "post /api/v1/staff/bookings",
   "post /api/v1/customer/quotes/{quoteId}/accept",
@@ -664,6 +697,7 @@ const idempotentOperations = new Set<OperationKey>([
 ]);
 
 const unpaginatedArrayOperations = new Set<OperationKey>([
+  "get /api/v1/employees/me/attendance/devices",
   "get /api/v1/employees/{employeeId}/skills",
   "get /api/v1/employees/{employeeId}/services",
   "get /api/v1/skills",
@@ -692,6 +726,16 @@ interface ResponseShape {
 
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
+
+  if (path.startsWith("/api/v1/employees/me/attendance") || path.startsWith("/api/v1/admin/attendance")) {
+    if (path.endsWith("/state")) return { schema: "AttendanceState" };
+    if (path.endsWith("/statistics")) return { schema: "AttendanceStatistics" };
+    if (path.endsWith("/settings")) return { schema: "AttendanceSettings" };
+    if (path.endsWith("/decisions/bulk")) return { schema: "AttendanceBulkResults" };
+    if (path.endsWith("/devices") && method === "post") return { schema: "AttendanceDeviceEnrollment" };
+    if (path.includes("/devices")) return { schema: "AttendanceDevice" };
+    return { schema: "AttendanceRecord" };
+  }
 
   if (["/health", "/healthz"].includes(path)) return { schema: "Health" };
   if (["/ready", "/readyz"].includes(path)) return { schema: "Readiness" };
@@ -1020,7 +1064,7 @@ for (const route of documentedRoutes) {
   const bodySchemaName = resolveBodySchema(route);
   const requestBody = requestBodyFor(route, bodySchemaName);
   const paginated = querySchemaName
-    ? paginatedQuerySchemas.has(querySchemaName)
+    ? paginatedQuerySchemas.has(querySchemaName) && !route.path.endsWith("/statistics") && !route.path.endsWith("/export")
     : false;
   const arrayResponse = unpaginatedArrayOperations.has(key);
   const noContent = noContentOperations.has(key);
@@ -1070,6 +1114,12 @@ for (const route of documentedRoutes) {
     500: errorResponse("Unexpected internal server error", rateLimited),
     503: errorResponse("MongoDB, Redis, provider, configuration, or request-protection dependency unavailable", rateLimited),
   };
+  if (route.path === "/api/v1/admin/attendance/export") {
+    responses["200"] = { description: "Streaming attendance download", headers: commonResponseHeaders(true), content: {
+      "text/csv": { schema: { type: "string" } },
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { schema: { type: "string", format: "binary" } },
+    } };
+  }
   if (route.path === "/ready" || route.path === "/readyz") {
     responses["503"] = {
       description: "One or more required dependencies are not ready.",
@@ -1138,6 +1188,8 @@ export const openApiDocument = {
     { name: "Catalog Admin", description: "Services, retail products, packages, and branch service setup" },
     { name: "Staff Admin", description: "Admins, employees, skills, levels, and access policy" },
     { name: "Employee Self Service", description: "Employee profile, assigned bookings, and time off" },
+    { name: "Employee Attendance", description: "Geofenced self-service attendance and devices" },
+    { name: "Attendance Admin", description: "Attendance board, geofences, approvals, devices and exports" },
     { name: "Scheduling Admin", description: "Schedules, resources, time off, and calendar blocks" },
     { name: "Payments", description: "Booking advance payment and refund APIs only" },
     { name: "Webhooks", description: "Signed provider webhook ingestion" },
